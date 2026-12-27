@@ -230,8 +230,11 @@ class MultiTable:
             self._styler = styler
         self._rendering_index = 0
         self._column_separator = column_separator
-        if terminal_width is None:
-            self._terminal_width = determine_terminal_width()
+        if terminal_width is None and is_a_tty():
+            terminal_width = determine_terminal_width()
+        # None when the output is not a terminal (redirected to a file or
+        # piped to another program): there is no width to fit the table to.
+        self._terminal_width = terminal_width
 
     def add_title(self, title):
         self._current_section.add_title(title)
@@ -261,8 +264,11 @@ class MultiTable:
     def _determine_conversion_needed(self, max_width):
         # If we don't know the width of the controlling terminal,
         # then we don't try to resize the table.
+        if self._terminal_width is None:
+            return False
         if max_width > self._terminal_width:
             return self._auto_reformat
+        return False
 
     def _calculate_max_width(self):
         max_width = max(

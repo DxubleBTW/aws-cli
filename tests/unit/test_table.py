@@ -19,9 +19,16 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 # IN THE SOFTWARE.
 #
+import io
 import unittest
 
-from awscli.table import MultiTable, Section, convert_to_vertical_table
+from awscli.table import (
+    MultiTable,
+    Section,
+    Styler,
+    convert_to_vertical_table,
+)
+from awscli.testutils import mock
 
 
 class TestSection(unittest.TestCase):
@@ -108,6 +115,52 @@ class TestMultiTable(unittest.TestCase):
         self.table.new_section('bar')
         self.table.add_row_header(['one', 'two'])
         self.table.add_row(['12345', '1234567'])
+
+
+class TestMultiTableTerminalWidth(unittest.TestCase):
+    def _wide_table(self, **kwargs):
+        table = MultiTable(styler=Styler(), **kwargs)
+        table.add_title('foo')
+        table.add_row_header(['key1', 'key2', 'key3'])
+        table.add_row(['a' * 40, 'b' * 40, 'c' * 40])
+        return table
+
+    def _render(self, table):
+        stream = io.StringIO()
+        table.render(stream)
+        return stream.getvalue()
+
+    def test_converts_to_vertical_when_wider_than_terminal(self):
+        table = self._wide_table(terminal_width=80)
+        output = self._render(table)
+        self.assertEqual(table._sections[0].headers, [])
+        self.assertIn('key1', output)
+        self.assertTrue(all(len(line) <= 80 for line in output.splitlines()))
+
+    def test_keeps_columns_when_terminal_is_wide_enough(self):
+        table = self._wide_table(terminal_width=200)
+        self._render(table)
+        self.assertEqual(table._sections[0].headers, ['key1', 'key2', 'key3'])
+
+    def test_keeps_columns_when_output_is_not_a_terminal(self):
+        # Redirected or piped output has no width to fit, so it must look
+        # the same as on a terminal wide enough for the table.
+        with mock.patch('awscli.table.is_a_tty', return_value=False):
+            table = self._wide_table()
+            piped = self._render(table)
+        self.assertEqual(table._sections[0].headers, ['key1', 'key2', 'key3'])
+        self.assertEqual(
+            piped, self._render(self._wide_table(terminal_width=200))
+        )
+
+    def test_uses_terminal_width_when_output_is_a_terminal(self):
+        with mock.patch('awscli.table.is_a_tty', return_value=True):
+            with mock.patch(
+                'awscli.table.determine_terminal_width', return_value=80
+            ):
+                table = self._wide_table()
+                self._render(table)
+        self.assertEqual(table._sections[0].headers, [])
 
 
 class TestVerticalTableConversion(unittest.TestCase):
